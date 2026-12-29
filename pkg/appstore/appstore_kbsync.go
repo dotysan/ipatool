@@ -118,7 +118,8 @@ func (t *appstore) sendEntDownloadWithProof(ctx context.Context, endpoint downlo
 		return http.Result[downloadResult]{}, fmt.Errorf("ent/download canceled: %w", err)
 	}
 
-	if cached := t.cachedKBSync(dsid, guid); cached != "" {
+	cached := t.cachedKBSync(dsid, guid)
+	if cached != "" {
 		res, err := t.sendEntDownloadRequest(ctx, endpoint, acc, app, guid, versionID, hardwareID, cached, precomputedProof)
 		if err == nil {
 			return res, nil
@@ -134,6 +135,22 @@ func (t *appstore) sendEntDownloadWithProof(ctx context.Context, endpoint downlo
 
 		precomputedProof = nil
 	}
+
+	// Serialize only cache fills. The first request must validate the blob
+	// before sharing it, and generating its proof takes auth.lock separately.
+	unlock, err := t.lockState(ctx, &t.kbsyncRefreshMu, "kbsync.lock")
+	if err != nil {
+		return http.Result[downloadResult]{}, err
+	}
+
+	// A concurrent worker may have replaced the rejected blob or filled a
+	// cold cache. Release the lock before sending independent requests.
+	if replacement := t.cachedKBSync(dsid, guid); replacement != "" && replacement != cached {
+		unlock()
+
+		return t.sendEntDownloadRequest(ctx, endpoint, acc, app, guid, versionID, hardwareID, replacement, precomputedProof)
+	}
+	defer unlock()
 
 	blob, err := t.generateKBSync(ctx, hardwareID, dsid)
 	if err != nil {

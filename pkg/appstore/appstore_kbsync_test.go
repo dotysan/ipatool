@@ -516,6 +516,43 @@ var _ = Describe("AppStore (preferred kbsync download)", func() {
 			Expect(saved).To(BeZero())
 		})
 
+		It("waits for another worker to validate a cold cache entry and honors cancellation", func() {
+			stored = nil
+			store.stateDirectory = GinkgoT().TempDir()
+			other := &appstore{
+				keychain: store.keychain, downloadClient: downloads, stateDirectory: store.stateDirectory,
+				kbsyncGenerator: func(context.Context, []byte, uint64) ([]byte, error) {
+					return nil, errors.New("duplicate generation")
+				},
+			}
+			request(freshBlob).Do(func(http.Request) {
+				ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+				defer cancel()
+
+				_, _, err := other.sendPreferredDownload(ctx, testEntDownloadEndpoint, account, app, guid, versionID, PlatformIPhone)
+				Expect(errors.Is(err, context.DeadlineExceeded)).To(BeTrue(), "%v", err)
+			}).Return(success, nil)
+
+			_, _, err := store.sendPreferredDownload(context.Background(), testEntDownloadEndpoint, account, app, guid, versionID, PlatformIPhone)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(saved).To(Equal(1))
+		})
+
+		It("reuses a replacement saved by another worker while the old request was in flight", func() {
+			store.stateDirectory = GinkgoT().TempDir()
+			other := &appstore{stateDirectory: store.stateDirectory, keychain: store.keychain}
+			gomock.InOrder(
+				request(cachedBlob).Do(func(http.Request) { other.storeKBSync(dsid, guid, freshBlob) }).Return(empty, nil),
+				request(freshBlob).Return(success, nil),
+			)
+
+			_, _, err := store.sendPreferredDownload(context.Background(), testEntDownloadEndpoint, account, app, guid, versionID, PlatformIPhone)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(generated).To(BeZero())
+			Expect(saved).To(Equal(1))
+			Expect(removed).To(BeZero())
+		})
+
 		It("saves an uncached blob only after success and reuses it in a new client", func() {
 			stored = nil
 			request(freshBlob).Do(func(http.Request) {

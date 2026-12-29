@@ -68,6 +68,7 @@ type appstore struct {
 	authBackend            *store.Backend
 	authHTTP               *gohttp.Client
 	authStateMu            sync.Mutex
+	kbsyncRefreshMu        sync.Mutex
 	stateDirectory         string
 	anisetteState          []byte
 	authenticationHeaders  gohttp.Header
