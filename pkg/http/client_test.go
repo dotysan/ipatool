@@ -45,6 +45,24 @@ var _ = Describe("Typed response client", func() {
 		Entry("Document", ResponseFormatXML, `<Document><dict><key>foo</key><string>bar</string></dict></Document>`),
 		Entry("nested Document", ResponseFormatXML, `<Document><Protocol><plist><dict><key>foo</key><string>bar</string></dict></plist></Protocol></Document>`),
 	)
+	It("reports a gateway message without inline CSS or JavaScript", func() {
+		res := response(`<html><head><STYLE type="text/css">
+			body { font-family: "Helvetica Neue"; color: #4c4c4c; }
+			</STYLE><script>if (a < b) alert("hidden")</script></head>
+			<body><h1>Bad Gateway</h1><p>Try again later.</p></body></html>`)
+		res.StatusCode = gohttp.StatusBadGateway
+		sut := &client[result]{}
+		_, err := sut.handleXMLResponse(res)
+		Expect(err).To(MatchError("unexpected response from Apple (HTTP 502): Bad Gateway Try again later."))
+	})
+	DescribeTable("extracts readable response text", func(body, want string) {
+		Expect(bodySnippet([]byte(body))).To(Equal(want))
+	},
+		Entry("plain text", "  Service\n unavailable ", "Service unavailable"),
+		Entry("markup only", "<style>body { color: red }</style><script>init()</script>", ""),
+		Entry("unclosed style", "<p>Unavailable</p><style>body {", "Unavailable"),
+		Entry("entities", "<p>Wait &amp; retry</p>", "Wait & retry"),
+	)
 	It("preserves raw bytes and response headers", func() {
 		client := NewClient[[]byte](Args{Executor: testExecutor{send: func(Request, []byte) (*gohttp.Response, error) {
 			res := response(string([]byte{0, 1, 255}))

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/net/html"
 	"howett.net/plist"
 )
 
@@ -31,7 +32,6 @@ var (
 	documentXMLPattern = regexp.MustCompile(`(?is)<Document\b[^>]*>(.*)</Document>`)
 	plistXMLPattern    = regexp.MustCompile(`(?is)<plist\b[^>]*>.*?</plist>`)
 	dictXMLPattern     = regexp.MustCompile(`(?is)<dict\b[^>]*>.*</dict>`)
-	htmlTagPattern     = regexp.MustCompile(`(?is)<[^>]*>`)
 )
 
 //go:generate go run go.uber.org/mock/mockgen -source=client.go -destination=client_mock.go -package=http
@@ -338,8 +338,27 @@ func looksLikePropertyList(body []byte) bool {
 // body suitable for embedding in an error message. HTML markup is stripped so
 // the underlying message (if any) is readable.
 func bodySnippet(body []byte) string {
-	text := htmlTagPattern.ReplaceAll(body, []byte(" "))
-	snippet := strings.Join(strings.Fields(string(text)), " ")
+	var text strings.Builder
+	z := html.NewTokenizer(bytes.NewReader(body))
+	skip := false
+
+	for token := z.Next(); token != html.ErrorToken; token = z.Next() {
+		switch token {
+		case html.StartTagToken, html.SelfClosingTagToken:
+			// The tokenizer treats script and style contents as raw text.
+			name, _ := z.TagName()
+			skip = string(name) == "style" || string(name) == "script"
+		case html.EndTagToken:
+			skip = false
+		case html.TextToken:
+			if !skip {
+				text.Write(z.Text())
+				text.WriteByte(' ')
+			}
+		}
+	}
+
+	snippet := strings.Join(strings.Fields(text.String()), " ")
 
 	const maxLen = 200
 	if len(snippet) > maxLen {
