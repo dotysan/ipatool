@@ -22,6 +22,18 @@ import (
 )
 
 func testIPA(displayVersion string, releaseDate interface{}, modified time.Time) []byte {
+	info := map[string]interface{}{
+		"CFBundleExecutable":         "Test",
+		"CFBundleShortVersionString": displayVersion,
+	}
+	if releaseDate != nil {
+		info["releaseDate"] = releaseDate
+	}
+
+	return testIPAWithInfo(info, modified)
+}
+
+func testIPAWithInfo(info map[string]interface{}, modified time.Time) []byte {
 	buffer := new(bytes.Buffer)
 	zipWriter := zip.NewWriter(buffer)
 
@@ -43,14 +55,6 @@ func testIPA(displayVersion string, releaseDate interface{}, modified time.Time)
 
 	infoFile, err := zipWriter.CreateHeader(infoHeader)
 	Expect(err).ToNot(HaveOccurred())
-
-	info := map[string]interface{}{
-		"CFBundleExecutable":         "Test",
-		"CFBundleShortVersionString": displayVersion,
-	}
-	if releaseDate != nil {
-		info["releaseDate"] = releaseDate
-	}
 
 	infoData, err := plist.Marshal(info, plist.BinaryFormat)
 	Expect(err).ToNot(HaveOccurred())
@@ -413,6 +417,34 @@ var _ = Describe("AppStore (GetVersionMetadata)", func() {
 			Expect(err.Error()).To(ContainSubstring("invalid response"))
 		})
 	})
+
+	DescribeTable("reads the version from the requested IPA", func(info map[string]interface{}, want string) {
+		ipa := testIPAWithInfo(info, time.Date(2012, 1, 1, 0, 0, 0, 0, time.UTC))
+		server, _, _ := testIPAServer(ipa)
+		defer server.Close()
+
+		mockMachine.EXPECT().MacAddress().Return("00:11:22:33:44:55", nil)
+		mockDownloadClient.EXPECT().Send(gomock.Any()).Return(http.Result[downloadResult]{
+			Data: downloadResult{Items: []downloadItemResult{{
+				URL: server.URL, Metadata: map[string]interface{}{"bundleShortVersionString": "stale"},
+			}}},
+		}, nil)
+
+		out, err := as.GetVersionMetadata(GetVersionMetadataInput{App: App{ID: 42}, VersionID: "123"})
+		if want == "" {
+			Expect(err).To(MatchError(ContainSubstring("info plist does not contain a display version")))
+
+			return
+		}
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(out.DisplayVersion).To(Equal(want))
+	},
+		Entry("legacy build only", map[string]interface{}{"CFBundleVersion": "1.2.3"}, "1.2.3"),
+		Entry("short version before build", map[string]interface{}{"CFBundleShortVersionString": "2.0", "CFBundleVersion": "42"}, "2.0"),
+		Entry("alternate short version before build", map[string]interface{}{"bundleShortVersionString": "2.1", "CFBundleVersion": "43"}, "2.1"),
+		Entry("no version", map[string]interface{}{"CFBundleExecutable": "Test"}, ""),
+	)
 
 	When("fails to parse release date", func() {
 		var server *httptest.Server

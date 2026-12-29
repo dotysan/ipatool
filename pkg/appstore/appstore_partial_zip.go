@@ -25,6 +25,9 @@ var infoPlistReleaseDateKeys = []string{
 var infoPlistDisplayVersionKeys = []string{
 	"CFBundleShortVersionString",
 	"bundleShortVersionString",
+	// Legacy IPAs can have only a build number. Prefer either short version
+	// when present, and never borrow a version from a different Store release.
+	"CFBundleVersion",
 }
 
 type versionMetadata struct {
