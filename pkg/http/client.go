@@ -241,6 +241,7 @@ func (c *client[R]) handleXMLResponse(res *http.Response) (Result[R], error) {
 		return Result[R]{}, &UnexpectedResponseError{
 			StatusCode: res.StatusCode,
 			Snippet:    snippet,
+			BodyLength: len(body),
 		}
 	}
 

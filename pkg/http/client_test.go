@@ -55,6 +55,20 @@ var _ = Describe("Typed response client", func() {
 		_, err := sut.handleXMLResponse(res)
 		Expect(err).To(MatchError("unexpected response from Apple (HTTP 502): Bad Gateway Try again later."))
 	})
+	DescribeTable("preserves the body length when an HTTP 500 has no readable text", func(body string) {
+		res := response(body)
+		res.StatusCode = gohttp.StatusInternalServerError
+		sut := &client[result]{}
+		_, err := sut.handleXMLResponse(res)
+		Expect(err).To(Equal(&UnexpectedResponseError{
+			StatusCode: gohttp.StatusInternalServerError,
+			BodyLength: len(body),
+		}))
+	},
+		Entry("empty body", ""),
+		Entry("whitespace", " \n"),
+		Entry("CSS only", "<style>body { color: red }</style>"),
+	)
 	DescribeTable("extracts readable response text", func(body, want string) {
 		Expect(bodySnippet([]byte(body))).To(Equal(want))
 	},

@@ -245,7 +245,8 @@ func isEmptyRedownloadError(err error) bool {
 	var unexpected *http.UnexpectedResponseError
 
 	return errors.As(err, &unexpected) &&
-		unexpected.StatusCode == gohttp.StatusInternalServerError && unexpected.Snippet == ""
+		unexpected.StatusCode == gohttp.StatusInternalServerError &&
+		unexpected.BodyLength == 0 && unexpected.Snippet == ""
 }
 
 func (t *appstore) sendUpdateProductContext(ctx context.Context, endpoint string, acc Account, app App, guid, externalVersionID string) (http.Result[downloadResult], error) {

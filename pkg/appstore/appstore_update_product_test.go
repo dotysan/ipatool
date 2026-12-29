@@ -261,6 +261,7 @@ var _ = Describe("AppStore (Update Product)", func() {
 		Entry("rate limit", &http.UnexpectedResponseError{StatusCode: gohttp.StatusTooManyRequests}),
 		Entry("service unavailable", &http.UnexpectedResponseError{StatusCode: gohttp.StatusServiceUnavailable}),
 		Entry("nonempty 500", &http.UnexpectedResponseError{StatusCode: gohttp.StatusInternalServerError, Snippet: "maintenance"}),
+		Entry("HTTP 500 with only CSS", &http.UnexpectedResponseError{StatusCode: gohttp.StatusInternalServerError, BodyLength: len("<style>body { color: red }</style>")}),
 		Entry("transport failure", errors.New("connection reset")),
 	)
 
